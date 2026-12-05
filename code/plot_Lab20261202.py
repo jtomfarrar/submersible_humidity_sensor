@@ -136,6 +136,16 @@ print(f"\nPer-dunk (dry recovery = first time after OUT within {TOL} °C of WXT 
 print(tab.round(2).to_string())
 tab.round(3).to_csv(REPO / f"data/{DAY.replace('-', '')}Lab/dunk_table_{DAY.replace('-', '')}.csv")
 
+# sensitivity of qv and RH to a Tw error, at median WXT conditions (psychrometric
+# relation consistent with thermo.Twet: Cp*(T - Tw) = Lv*(qs(Tw) - qv))
+from thermo import Cp, Lv
+Tm, Twm, pm = np.nanmedian(wxt["T"]), np.nanmedian(wxt["Tw"]), 101325.0
+q_of = lambda Tw: qs(Tw, pm) - Cp / Lv(Tw) * (Tm - Tw)
+dTw = 0.1
+dq = q_of(Twm + dTw) - q_of(Twm)
+print(f"\nAt T={Tm:.2f}, Tw={Twm:.2f} °C: qv={1e3*q_of(Twm):.2f} g/kg, RH={100*q_of(Twm)/qs(Tm, pm):.1f}%")
+print(f"dTw={dTw} °C -> dqv={1e3*dq:.3f} g/kg, dRH={100*dq/qs(Tm, pm):.2f} %RH")
+
 fig, axd = plt.subplot_mosaic([["top"] * 5, [f"d{i}" for i in range(5)],
                                [f"d{i}" for i in range(5, 10)]],
                               figsize=(16, 10), layout="constrained",
