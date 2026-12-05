@@ -110,6 +110,32 @@ for t_in, t_out in DUNKS:
 print(f"median SHS dry - WXT T  = {(m['dry'] - m['T']).median():.3f} °C (n={m['dry'].sub(m['T']).count()})")
 print(f"median SHS wet - WXT Tw = {(m['wet'] - m['Tw']).median():.3f} °C (n={m['wet'].sub(m['Tw']).count()})")
 
+# per-dunk table: WXT interpolated onto RBR times
+tr = rbr["t"].astype("datetime64[ms]").astype(float)
+tx = wxt["t"].astype("datetime64[ms]").astype(float)
+okx = np.isfinite(wxt["T"]) & np.isfinite(wxt["Tw"])
+wT = np.interp(tr, tx[okx], wxt["T"][okx])
+wTw = np.interp(tr, tx[okx], wxt["Tw"][okx])
+TOL = 0.1  # °C, dry-bulb recovery tolerance
+rows = []
+for i, (t_in, t_out) in enumerate(DUNKS):
+    t_end = min(t_out + np.timedelta64(60, "m"),
+                DUNKS[i + 1][0] if i + 1 < len(DUNKS) else T1)
+    pre = (rbr["t"] >= t_in - np.timedelta64(5, "m")) & (rbr["t"] < t_in)
+    off = np.median(rbr["dry"][pre] - wT[pre])  # pre-dunk dry - WXT T offset
+    post = np.flatnonzero((rbr["t"] >= t_out) & (rbr["t"] <= t_end))
+    j = post[np.argmin(rbr["wet"][post])]
+    back = post[np.abs(rbr["dry"][post] - wT[post] - off) <= TOL]
+    rec = (rbr["t"][back[0]] - t_out) / np.timedelta64(1, "s") / 60 if back.size else np.nan
+    rows.append({"dunk": i + 1, "out": str(t_out)[11:16],
+                 "Tw_min": rbr["wet"][j], "WXT_Tw": wTw[j], "Tw_min-WXT": rbr["wet"][j] - wTw[j],
+                 "t_Twmin_min": (rbr["t"][j] - t_out) / np.timedelta64(1, "s") / 60,
+                 "dry_preoff": off, "dry_recov_min": rec})
+tab = pd.DataFrame(rows).set_index("dunk")
+print(f"\nPer-dunk (dry recovery = first time after OUT within {TOL} °C of WXT T + pre-dunk offset)")
+print(tab.round(2).to_string())
+tab.round(3).to_csv(REPO / f"data/{DAY.replace('-', '')}Lab/dunk_table_{DAY.replace('-', '')}.csv")
+
 fig, axd = plt.subplot_mosaic([["top"] * 5, [f"d{i}" for i in range(5)],
                                [f"d{i}" for i in range(5, 10)]],
                               figsize=(16, 10), layout="constrained",
